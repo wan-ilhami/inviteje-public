@@ -1,32 +1,49 @@
 # Architecture
 
-High-level, public-safe view of how Inviteje is built. No internal URLs, credentials, or infrastructure identifiers — just the shape of the system.
+High-level, public-safe view of how Inviteje is built. No internal URLs, credentials or infrastructure identifiers.
+
+```mermaid
+flowchart LR
+  Host[Host browser] --> FE[Web app<br/>Next.js, server actions]
+  Guest[Guest browser] --> FE
+  Guest -->|camera uploads, feed| API[Photos and RSVP API<br/>Express]
+  FE -->|RSVP forward, signed host token| API
+  FE --> PG[(Postgres + RLS)]
+  API --> PG
+  FE --> RD[(Redis)]
+  API --> RD
+  FE --> S3[(Object storage)]
+  API --> S3
+  API --> GD[(Cold archive)]
+```
 
 ## Two products, one platform
 
-Inviteje is two independent products that happen to share infrastructure:
+1. **Wedding Invitations**: invitation creation, RSVP, wishes, planning tools, billing and the admin console. A Next.js app with server-rendered pages and server-side data access.
+2. **Wedding Photos**: a disposable-camera album. Guests join with a link, shoot in the phone browser and see a shared feed. Served by a dedicated Express API with its own schema.
 
-1. **Wedding Invitations** — the main SaaS. Invitation creation, RSVP, guest wishes, admin dashboard. A Next.js application with server-rendered pages and server-side data access.
-2. **Wedding Photos** — a disposable-camera-style companion app. Guests join an event with a link, capture photos/video, and see a shared live feed. A dedicated Express API service and its own database schema. Guests use a camera that runs in the phone's browser, so there is nothing to install.
+The two share infrastructure but not a data model. The RSVP route is also available on the API service, and the web app forwards RSVPs to it when configured, with an in-process fallback.
 
-They are not one unified data model. A guest joining a Photos album has nothing to do with the Invitations tenancy model, and vice versa — the two domains are kept structurally separate even where they run in the same process today.
+## Multi-tenancy
 
-## Multi-tenancy: Postgres Row-Level Security
+Every tenant's data (invitations, guests, wishes, wallet) is isolated with Postgres Row-Level Security, enabled and forced. The runtime connects with a role that cannot bypass it, and each request runs scoped to the authenticated tenant, so a bug in application code cannot read another tenant's rows.
 
-Every tenant's data (a couple's invitation, its guest list, its wishes) is isolated with Postgres **Row-Level Security**, not application-layer filtering. The application never queries the database with elevated/bypass privileges in a request path — every query runs scoped to the authenticated tenant, enforced by the database itself. This means a bug in application code cannot leak one couple's guest list into another's dashboard; the database refuses the row regardless of what the query asks for.
+## Templates
 
-## Templates: one contract, unlimited designs
+Each template is visually distinct but implements the same guest-facing contract: RSVP, wishes, calendar, locale switching, password gate and gallery. An automated validator checks every template before it ships.
 
-Every invitation template is visually distinct — different typography, color language, motion, physical metaphor — but every template is required to implement the same guest-facing contract: RSVP form, wishes wall, add-to-calendar, locale switching, an optional password gate, and a photo gallery. A template author can make anything look like anything; they cannot ship a template that's missing platform functionality. This is enforced by an automated contract validator that runs against every template before it ships.
+## Auth and trust
 
-## Deployment target
+Hosts and admins use secure session cookies with strong password hashing and optional admin two-factor. Guests need no account: a personal link identifies them, and Photos guests hold a short-lived token bound to one album and device. The web app and API trust each other through signed tokens and shared secrets.
 
-- **Frontend & backend**: Vercel (serverless), as two independent deployments sharing a JWT-signed trust boundary between them.
-- **Database**: managed Postgres (connection-pooled for serverless concurrency), with RLS policies applied as versioned migrations.
-- **Hot media storage**: S3-compatible object storage with direct-from-client presigned uploads — media never passes through the application server.
-- **Cold archive**: event media moves to long-term storage after a guest-download window closes; nothing sensitive stays in hot storage indefinitely.
-- **Guest camera**: runs in the phone browser and talks to the Photos API directly, so limits apply per guest device, not per shared venue network.
+## Media and storage
 
-## What this repo publishes
+Uploads go straight from the client to S3-compatible storage through presigned URLs, so media never passes through the application servers. After an event, media moves to a cold archive and hot storage is purged on a schedule.
 
-This public repository carries the shared data contract between frontend and backend (see [`VERSIONS.md`](./VERSIONS.md)) and this architecture overview. It intentionally does not carry application source, infrastructure configuration, or anything that would let someone stand up a copy of the private stack.
+## Scheduled jobs
+
+Daily jobs roll up analytics, apply the data-retention policy and archive finished albums.
+
+## Deployment
+
+Frontend and backend deploy as two separate serverless projects, with managed Postgres and Redis. Database migrations run as a deploy step, never at boot.
