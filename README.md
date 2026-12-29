@@ -62,7 +62,7 @@ All screenshots use demo data. Each template has its own physical archetype (wax
 ### Teams, billing and growth
 - Personal hosts and multi-client workspaces with owner, admin, planner and client-host roles plus custom roles.
 - Co-hosts on an invitation and an approval step for client sign-off.
-- One-time RM 100 Celebration Pass per invitation, paid from a prepaid wallet.
+- One-time RM 75 Celebration Pass per invitation, paid from a prepaid wallet.
 - Wallet top-ups by DuitNow QR or bank transfer with receipt checking and admin review.
 - Referral credit for couples who bring another couple.
 - Google sign-in, email verification, password reset and Cloudflare Turnstile abuse protection.
